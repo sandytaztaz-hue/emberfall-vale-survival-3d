@@ -1,185 +1,184 @@
 // Emberfall Vale — deterministic staging for the four screenshots.
-// Each shot resets the world, then sets the exact scene the shot needs:
-// the forest beasts are staged LARGE, close to the camp, as the challenge.
-// ?shot=night|day|dusk|dawn (plus &seed=N, default 7) in main.js.
+// One clear job: reset the world, then set the exact scene each shot needs
+// (phase, scores, structures, poses, natural-scale display sizes) and say
+// which screen to paint. The live game logic is untouched; only staging
+// fields are set here, and any field added here is staging-only.
 import { SCREEN_PLAY, SCREEN_SUMMARY } from './render.js';
-import * as worldApi from './world.js';
+import { addToast, CAMP } from './world.js';
+import { EVENTS } from './config.js';
 
-const addToast = worldApi.addToast;
-
-// The camp position constant lives in world.js; find it by shape so staging
-// stays relative to the real campfire instead of a guessed coordinate.
-function findCamp() {
-  const isXY = (v) => v && typeof v === 'object' && typeof v.x === 'number' && typeof v.y === 'number';
-  for (const key of ['CAMP', 'CAMP_POS', 'CAMPFIRE_POS', 'CAMP_POSITION', 'CAMP_FIRE']) {
-    if (isXY(worldApi[key])) return worldApi[key];
-  }
-  for (const [key, v] of Object.entries(worldApi)) {
-    if (/camp|fire/i.test(key) && isXY(v)) return v;
-  }
-  for (const v of Object.values(worldApi)) {
-    if (isXY(v) && v.x > 400 && v.x < 900 && v.y > 350 && v.y < 620) return v;
-  }
-  return { x: 640, y: 480 };
+function baseState(s) {
+  s.health = 100;
+  s.hunger = 82;
+  s.warmth = 90;
+  s.inv = { wood: 5, stone: 2, berries: 3, mushroom: 1, fiber: 2, flint: 1, fish: 0, herbs: 1, resin: 1, bone: 0, pelts: 0, meals: 0 };
+  s.selected = 0;
+  s.toasts = [];
+  s.banner = null;
+  s.bannerT = 0;
+  s.event = null;
+  s.eventDay = 0;
+  s.trader = false;
+  s.traderSaid = false;
+  s.hideWolves = false;
+  s.bear = null;
+  s.dawnWolf = null;
+  s.chopTarget = null;
+  s.nightStats = null;
+  s.message = '';
+  s.rain = [];
+  s.embers = [];
 }
 
-function toast(state, msg) {
-  addToast(state, msg);
-  // Make sure the message is also visible under the field the renderer reads.
-  if (!Array.isArray(state.toasts)) state.toasts = [];
-  const texts = state.toasts.map((t) => (typeof t === 'string' ? t : t.text || t.msg || ''));
-  if (!texts.includes(msg)) state.toasts.push({ text: msg, t: 0 });
+function setObjectives(s, rows) {
+  // rows: [cur, max, done] per objective, in config order.
+  s.objectives.forEach((o, i) => {
+    if (rows[i]) { o.cur = rows[i][0]; o.max = rows[i][1]; o.done = rows[i][2]; }
+  });
 }
 
-const BASE_INV = {
-  wood: 5, stone: 2, berries: 3, mushroom: 1, fiber: 2, flint: 1,
-  fish: 0, herbs: 1, resin: 1, bone: 0, pelts: 0, meals: 0,
-};
-
-function common(state, day, phase, time, score) {
-  state.day = day;
-  state.phase = phase;
-  state.phaseT = 0.5;
-  state.time = time;
-  state.score = score;
-  state.totalScore = score;
-  state.health = 100;
-  state.hunger = 82;
-  state.warmth = 90;
-  state.inv = { ...BASE_INV };
-  state.selected = 0;
-  state.nightsSurvived = 0;
-  state.toasts = [];
-  state.banner = null;
-  state.bannerT = 0;
-  state.event = null;
-  state.eventDay = 0;
-  state.trader = false;
-  state.bear = null;
-  state.chopLabel = null;
-  state.retreatingWolf = null;
-  state.retreatingWolf2 = null;
+function setWolf(s, i, patch) {
+  Object.assign(s.wolves[i], patch);
 }
 
-function wolf(id, stateName, x, y, dist, displayScale, pose, extra = {}) {
-  return {
-    id, state: stateName, x, y, dist, lungeT: stateName === 'lunging' ? 0.4 : 0,
-    angle: 0, driven: false, displayScale, pose, ...extra,
-  };
+function setPlayer(s, patch) {
+  Object.assign(s.player, patch);
 }
 
 export function stageShot(name, world) {
   world.reset();
-  const state = world.state;
-  const camp = findCamp();
-  const cx = camp.x, cy = camp.y;
+  const s = world.state;
+  baseState(s);
 
   if (name === 'night') {
-    // 1-night.jpg — DAY 2, NIGHT, Blood Moon. Greymaw lunges LARGE in the
-    // foreground, right of centre, a third of the frame wide; Ash and Bramble
-    // large in the mid-ground, circling the camp.
-    common(state, 2, 'night', 48.0, 1020);
-    state.nightScore = 780;
-    state.nightStats = { score: 780, total: 1020, driven: 2, slain: 1, wood: 24, crafted: 6, standing: 5 };
-    state.objectives = [
-      { label: 'Gather wood', current: 8, max: 8, done: true },
-      { label: 'Build campfire', current: 1, max: 1, done: true },
-      { label: 'Build shelter', current: 1, max: 1, done: true },
-      { label: 'Survive the night', current: 0, max: 1, done: false },
-    ];
-    state.structures = { fire: true, fireLevel: 78, shelter: true, spikes: true, palisade: true };
-    state.player = { x: cx - 70, y: cy + 30, facing: 'right', swing: 0, swingKind: 'axe', carryingTorch: true, pose: 'raise', scale: 1.5 };
-    state.wolves = [
-      wolf('greymaw', 'lunging', cx + 325, cy + 88, 10, 2.3, 'lunge'),
-      wolf('ash', 'circling', cx - 215, cy - 5, 24, 1.6, 'circle'),
-      wolf('bramble', 'circling', cx + 370, cy - 60, 26, 1.6, 'circle'),
-    ];
-    state.rabbit = { x: 300, y: 590 };
-    state.banner = 'bloodmoon';
-    state.bannerT = 999;
-    state.event = 'bloodmoon';
-    state.eventDay = 2;
-    toast(state, 'GREYMAW IS LUNGING — dodge now!');
-    toast(state, 'Wolf driven off! +120 pts');
+    // Shot 1 — DAY 2, NIGHT, Blood Moon. Arka by the campfire, axe raised,
+    // Greymaw lunging in at a natural size; the pack circles behind him.
+    s.day = 2;
+    s.phase = 'night';
+    s.phaseT = 0.5;
+    s.time = 48.0;
+    s.score = 1020;
+    s.totalScore = 1020;
+    s.nightScore = 240;
+    s.nightsSurvived = 0;
+    setObjectives(s, [[8, 8, true], [1, 1, true], [1, 1, true], [0, 1, false]]);
+    s.structures.fire = 1;
+    s.structures.fireLevel = 78;
+    s.structures.shelter = true;
+    s.structures.spikes = true;
+    s.structures.palisade = true;
+    s.event = 'bloodmoon';
+    s.eventDay = 2;
+    s.banner = 'bloodmoon';
+    s.bannerT = 1;
+    setPlayer(s, { x: CAMP.x - 70, y: CAMP.y + 55, dir: 1, swing: 0.9, swingKind: 'axe', carryingTorch: false, pose: 'raise', heroH: 160 });
+    // Greymaw lunges from the right, head toward the fire — body ~245 px.
+    setWolf(s, 0, { state: 'lunging', x: 860, y: 470, dist: 10, lungeT: 0.6, angle: 0, driven: false, pose: 'lunge', dispW: 245 });
+    // Ash and Bramble circle low in the mid-ground, ~140 px each.
+    setWolf(s, 1, { state: 'circling', x: 1000, y: 585, dist: 24, lungeT: 0, angle: 2.5, driven: false, pose: 'circle', dispW: 140 });
+    setWolf(s, 2, { state: 'circling', x: 800, y: 615, dist: 26, lungeT: 0, angle: 4.6, driven: false, pose: 'circle', dispW: 145 });
+    addToast(s, 'Wolf driven off! +120 pts');
+    addToast(s, 'GREYMAW IS LUNGING — dodge now!');
     return { screen: SCREEN_PLAY, best: 1020 };
   }
 
-  if (name === 'dusk') {
-    // 3-dusk.jpg — DAY 1, DUSK. The pack circles CLOSE around the camp:
-    // Greymaw rears at the spike wall, Ash stalks low by the fire, Bramble
-    // circles behind. Old Fen the trader stands clear on the right.
-    common(state, 1, 'dusk', 24.0, 520);
-    state.nightStats = { score: 0, total: 520, driven: 0, slain: 0, wood: 8, crafted: 1, standing: 2 };
-    state.objectives = [
-      { label: 'Gather wood', current: 8, max: 8, done: true },
-      { label: 'Build campfire', current: 1, max: 1, done: true },
-      { label: 'Build shelter', current: 1, max: 1, done: true },
-      { label: 'Survive the night', current: 0, max: 1, done: false },
-    ];
-    state.structures = { fire: true, fireLevel: 92, shelter: true, spikes: false, palisade: false };
-    state.player = { x: cx - 70, y: cy + 60, facing: 'right', swing: 0, swingKind: 'axe', carryingTorch: false, pose: 'guard', scale: 1.5 };
-    state.wolves = [
-      wolf('greymaw', 'circling', cx - 170, cy + 40, 9, 1.9, 'rear'),
-      wolf('ash', 'circling', cx + 220, cy + 72, 12, 1.7, 'stalk'),
-      wolf('bramble', 'circling', cx + 80, cy - 85, 16, 1.7, 'circle'),
-    ];
-    state.rabbit = { x: 300, y: 590 };
-    state.trader = true;
-    state.traderPos = { x: 1060, y: 512 };
-    state.traderBubble = 'Fine pelts, friend. The night comes fast.';
-    state.banner = 'trader';
-    state.bannerT = 999;
-    state.event = 'trader';
-    state.eventDay = 1;
-    toast(state, 'Built Lean-to! Shelter keeps you warm');
-    toast(state, 'Old Fen arrived with rare goods');
-    return { screen: SCREEN_PLAY, best: 520 };
-  }
-
   if (name === 'day') {
-    // 2-day.jpg — DAY 1, DAY. Beast tease: a big BEAR stands at the treeline
-    // on the right, near the river, watching the valley. Arka chops a pine.
-    common(state, 1, 'day', 12.0, 240);
-    state.nightStats = { score: 0, total: 240, driven: 0, slain: 0, wood: 5, crafted: 0, standing: 0 };
-    state.objectives = [
-      { label: 'Gather wood', current: 5, max: 8, done: false },
-      { label: 'Build campfire', current: 0, max: 1, done: false },
-      { label: 'Build shelter', current: 0, max: 1, done: false },
-      { label: 'Survive the night', current: 0, max: 1, done: false },
-    ];
-    state.structures = { fire: false, fireLevel: 0, shelter: false, spikes: false, palisade: false };
-    state.player = { x: 430, y: 505, facing: 'right', swing: 0.6, swingKind: 'axe', carryingTorch: false, pose: 'chop', scale: 1.5 };
-    state.wolves = [];
-    state.bear = { x: 1090, y: 560, scale: 1.0, facing: 'left' };
-    state.rabbit = { x: 300, y: 585 };
-    state.chopLabel = { x: 500, y: 298, text: '1 hit left' };
-    toast(state, 'Chopped pine: +3 wood');
-    toast(state, 'Picked berries: +2 berries');
+    // Shot 2 — DAY 1, DAY. Arka chops a pine two-handed, shield on his back;
+    // the bear stands at the treeline by the river, big but not covering it.
+    s.day = 1;
+    s.phase = 'day';
+    s.phaseT = 0.3;
+    s.time = 12.0;
+    s.score = 240;
+    s.totalScore = 240;
+    s.nightScore = 0;
+    s.nightsSurvived = 0;
+    setObjectives(s, [[5, 8, false], [0, 1, false], [0, 1, false], [0, 1, false]]);
+    s.structures.fire = 0;
+    s.structures.fireLevel = 0;
+    s.structures.shelter = false;
+    s.structures.spikes = false;
+    s.structures.palisade = false;
+    // the pine Arka is felling: nearest pine to the clearing centre.
+    let target = s.pines[0];
+    let bestD = Infinity;
+    for (const p of s.pines) {
+      const d = (p.x - 500) * (p.x - 500) + (p.y - 420) * (p.y - 420);
+      if (d < bestD) { bestD = d; target = p; }
+    }
+    target.hits = 1;
+    s.chopTarget = { x: target.x, y: target.y };
+    setPlayer(s, { x: target.x - 115, y: 560, dir: 1, swing: 0.55, swingKind: 'axe', carryingTorch: false, pose: 'chop', heroH: 160 });
+    s.bear = { x: 1050, y: 600, w: 280, dir: -1 };
+    s.hideWolves = true;
+    addToast(s, 'Picked berries: +2 berries');
+    addToast(s, 'Chopped pine: +3 wood');
     return { screen: SCREEN_PLAY, best: 240 };
   }
 
-  // 4-dawn.jpg — "SURVIVED NIGHT 1" summary over the dawn valley, with two
-  // distant wolf silhouettes retreating into the hazy treeline.
-  common(state, 2, 'dawn', 36.0, 1020);
-  state.nightsSurvived = 1;
-  state.nightScore = 780;
-  state.nightStats = { score: 780, total: 1020, driven: 2, slain: 1, wood: 24, crafted: 6, standing: 5 };
-  state.nightScores = [780];
-  state.wolvesDriven = 2;
-  state.wolvesSlain = 1;
-  state.woodGathered = 24;
-  state.crafted = 6;
-  state.objectives = [
-    { label: 'Gather wood', current: 8, max: 8, done: true },
-    { label: 'Build campfire', current: 1, max: 1, done: true },
-    { label: 'Build shelter', current: 1, max: 1, done: true },
-    { label: 'Survive the night', current: 1, max: 1, done: true },
-  ];
-  state.structures = { fire: true, fireLevel: 64, shelter: true, spikes: true, palisade: true };
-  state.player = { x: cx - 45, y: cy + 25, facing: 'right', swing: 0, swingKind: 'axe', carryingTorch: false };
-  state.wolves = [];
-  state.rabbit = { x: 300, y: 590 };
-  state.retreatingWolf = { x: 1135, y: 505, scale: 0.8, facing: 'right' };
-  state.retreatingWolf2 = { x: 140, y: 530, scale: 0.7, facing: 'left' };
-  return { screen: SCREEN_SUMMARY, best: 1020 };
+  if (name === 'dusk') {
+    // Shot 3 — DAY 1, DUSK. Arka in guard stance, shield raised, vs the pack
+    // closing on the camp ring; Old Fen the trader watches from the right.
+    s.day = 1;
+    s.phase = 'dusk';
+    s.phaseT = 0.6;
+    s.time = 24.0;
+    s.score = 520;
+    s.totalScore = 520;
+    s.nightScore = 0;
+    s.nightsSurvived = 0;
+    setObjectives(s, [[8, 8, true], [1, 1, true], [1, 1, true], [0, 1, false]]);
+    s.structures.fire = 1;
+    s.structures.fireLevel = 92;
+    s.structures.shelter = true;
+    s.structures.spikes = true;
+    s.structures.palisade = false;
+    s.event = 'trader';
+    s.eventDay = 1;
+    s.banner = 'trader';
+    s.bannerT = 1;
+    s.trader = true;
+    s.traderSaid = true;
+    setPlayer(s, { x: CAMP.x - 35, y: 558, dir: 1, swing: 0, swingKind: 'axe', carryingTorch: false, pose: 'guard', heroH: 160 });
+    // Greymaw rears at the spike wall; Ash stalks low; Bramble circles.
+    setWolf(s, 0, { state: 'circling', x: 470, y: 520, dist: 9, lungeT: 0, angle: 0.4, driven: false, pose: 'rear', dispW: 140 });
+    setWolf(s, 1, { state: 'circling', x: 800, y: 590, dist: 12, lungeT: 0, angle: 2.5, driven: false, pose: 'stalk', dispW: 135 });
+    setWolf(s, 2, { state: 'circling', x: 930, y: 500, dist: 16, lungeT: 0, angle: 4.6, driven: false, pose: 'circle', dispW: 140 });
+    addToast(s, 'Old Fen arrived with rare goods');
+    addToast(s, 'Built Lean-to! Shelter keeps you warm');
+    return { screen: SCREEN_PLAY, best: 520 };
+  }
+
+  if (name === 'dawn') {
+    // Shot 4 — SURVIVED NIGHT 1, dawn summary over the valley. A lone wolf
+    // silhouette retreats into the hazy treeline at the right edge.
+    s.day = 2;
+    s.phase = 'dawn';
+    s.phaseT = 0.4;
+    s.time = 36.0;
+    s.score = 1020;
+    s.totalScore = 1020;
+    s.nightScore = 780;
+    s.nightsSurvived = 1;
+    s.nightStats = { score: 780, total: 1020, driven: 2, slain: 1, wood: 24, crafted: 6, standing: 5 };
+    s.wolvesDriven = 2;
+    s.wolvesSlain = 1;
+    s.woodGathered = 24;
+    s.crafted = 6;
+    setObjectives(s, [[8, 8, true], [1, 1, true], [1, 1, true], [1, 1, true]]);
+    s.structures.fire = 1;
+    s.structures.fireLevel = 45;
+    s.structures.shelter = true;
+    s.structures.spikes = true;
+    s.structures.palisade = true;
+    setPlayer(s, { x: CAMP.x - 60, y: 560, dir: 1, swing: 0, swingKind: 'axe', carryingTorch: false, pose: 'guard', heroH: 160 });
+    s.dawnWolf = { x: 1130, y: 540, w: 120 };
+    return { screen: SCREEN_SUMMARY, best: 1020 };
+  }
+
+  // Unknown shot name: fall back to a plain day scene.
+  s.day = 1;
+  s.phase = 'day';
+  s.time = 12.0;
+  return { screen: SCREEN_PLAY, best: s.score || 0 };
 }
