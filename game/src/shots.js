@@ -88,7 +88,7 @@ export function stageShot(name, world) {
       { label: 'Survive the night', current: 0, max: 1, done: false },
     ];
     state.structures = { fire: true, fireLevel: 78, shelter: true, spikes: true, palisade: true };
-    state.player = { x: cx - 45, y: cy + 25, facing: 'right', swing: 0, swingKind: 'axe', carryingTorch: true };
+    state.player = { x: cx - 70, y: cy + 30, facing: 'right', swing: 0, swingKind: 'axe', carryingTorch: true, pose: 'raise', scale: 1.5 };
     state.wolves = [
       wolf('greymaw', 'lunging', cx + 325, cy + 88, 10, 2.3, 'lunge'),
       wolf('ash', 'circling', cx - 215, cy - 5, 24, 1.6, 'circle'),
@@ -117,7 +117,7 @@ export function stageShot(name, world) {
       { label: 'Survive the night', current: 0, max: 1, done: false },
     ];
     state.structures = { fire: true, fireLevel: 92, shelter: true, spikes: false, palisade: false };
-    state.player = { x: cx - 45, y: cy + 25, facing: 'right', swing: 0, swingKind: 'axe', carryingTorch: true };
+    state.player = { x: cx - 70, y: cy + 60, facing: 'right', swing: 0, swingKind: 'axe', carryingTorch: false, pose: 'guard', scale: 1.5 };
     state.wolves = [
       wolf('greymaw', 'circling', cx - 170, cy + 40, 9, 1.9, 'rear'),
       wolf('ash', 'circling', cx + 220, cy + 72, 12, 1.7, 'stalk'),
@@ -148,7 +148,7 @@ export function stageShot(name, world) {
       { label: 'Survive the night', current: 0, max: 1, done: false },
     ];
     state.structures = { fire: false, fireLevel: 0, shelter: false, spikes: false, palisade: false };
-    state.player = { x: 430, y: 505, facing: 'right', swing: 0.6, swingKind: 'axe', carryingTorch: false };
+    state.player = { x: 430, y: 505, facing: 'right', swing: 0.6, swingKind: 'axe', carryingTorch: false, pose: 'chop', scale: 1.5 };
     state.wolves = [];
     state.bear = { x: 1090, y: 560, scale: 1.0, facing: 'left' };
     state.rabbit = { x: 300, y: 585 };

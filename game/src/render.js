@@ -699,60 +699,217 @@ function drawBear(ctx, b, pal, s) {
 // ---------------------------------------------------------------- people
 
 function drawPlayer(ctx, s, pal) {
-  const p = s.player || {};
-  const x = num(p.x, 600), y = num(p.y, 505);
-  const dir = p.facing === 'left' || p.facing === -1 ? -1 : 1;
-  const swing = num(p.swing, 0);
-  shadow(ctx, x, y, 20, pal, 14);
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(dir, 1);
-  // Legs.
-  ctx.fillStyle = '#4a2c17';
-  ctx.fillRect(-9, -20, 7, 20);
-  ctx.fillRect(3, -20, 7, 20);
-  // Cloak: lit front, dark back.
-  ctx.fillStyle = '#7a5230';
-  ctx.beginPath(); ctx.moveTo(-13, 0); ctx.lineTo(-10, -44); ctx.lineTo(10, -44); ctx.lineTo(13, 0); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#4a2c17';
-  ctx.beginPath(); ctx.moveTo(-13, 0); ctx.lineTo(-10, -44); ctx.lineTo(-2, -44); ctx.lineTo(-4, 0); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#a4713f';
-  ctx.fillRect(-10, -44, 20, 5);
-  // Hood + face.
-  ctx.fillStyle = '#7a5230';
-  ctx.beginPath(); ctx.arc(0, -52, 11, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#e8b88a';
-  ctx.beginPath(); ctx.arc(3, -51, 6, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#2c1c10';
-  ctx.beginPath(); ctx.arc(5, -52, 1.6, 0, Math.PI * 2); ctx.fill();
-  // Axe arm (raised while swinging) or torch arm.
-  if (swing > 0.05 && (p.swingKind || 'axe') === 'axe') {
-    const a = -0.9 - swing * 0.9;
-    ctx.save();
-    ctx.translate(8, -38);
-    ctx.rotate(a);
-    ctx.strokeStyle = '#6b4423'; ctx.lineWidth = 4; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -26); ctx.stroke();
-    ctx.fillStyle = '#9aa0a6';
-    ctx.beginPath(); ctx.moveTo(0, -26); ctx.lineTo(12, -22); ctx.lineTo(12, -14); ctx.lineTo(0, -16); ctx.closePath(); ctx.fill();
-    ctx.restore();
-  } else {
-    ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 5; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(8, -38); ctx.lineTo(14, -26); ctx.stroke();
-  }
-  if (p.carryingTorch) {
-    ctx.strokeStyle = '#5a3a22'; ctx.lineWidth = 4; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(-10, -36); ctx.lineTo(-16, -52); ctx.stroke();
-    ctx.fillStyle = '#ffb02e';
+  const p = s.player || { x: 640, y: 505 };
+  const px = num(p.x, 640), py = num(p.y, 505);
+  const faceLeft = p.facing === 'left' || (p.facing == null && p.dir === -1);
+  const sc = num(p.scale, 1);
+  const swing = clamp(num(p.swing, 0), 0, 1);
+  const pose = p.pose || (swing > 0.05 ? 'chop' : 'guard');
+  const night = s.phase === 'night' || s.phase === 'dusk';
+  const flip = faceLeft ? -1 : 1;
+
+  // Barbarian palette: sun-browned skin, grey-brown fur, bright steel.
+  const SKIN_L = '#cf9061', SKIN = '#b57a4e', SKIN_D = '#7e4f2e';
+  const FUR_D = '#5d4126', FUR = '#6e4f30', FUR_L = '#8a7458', CLOAK = '#6b5844';
+  const LEATHER = '#3a2817', STEEL = '#b9c2cc', STEEL_D = '#7d8894', STEEL_B = '#eef3f8';
+  const IVORY = '#e6d9b8', HAIR = '#2e2013', BEARD = '#3d2a18', HAFT = '#5a3d24';
+
+  function poly(pts, fill, stroke) {
     ctx.beginPath();
-    ctx.moveTo(-16, -66); ctx.quadraticCurveTo(-9, -56, -16, -50); ctx.quadraticCurveTo(-23, -56, -16, -66);
+    ctx.moveTo(pts[0], pts[1]);
+    for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+    ctx.closePath();
+    ctx.fillStyle = fill;
     ctx.fill();
-    ctx.fillStyle = '#fff3c4';
-    ctx.beginPath(); ctx.arc(-16, -56, 3.4, 0, Math.PI * 2); ctx.fill();
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
   }
+  function limb(x1, y1, x2, y2, w1, w2, fill) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len, ny = dx / len;
+    poly([x1 + nx * w1 / 2, y1 + ny * w1 / 2, x2 + nx * w2 / 2, y2 + ny * w2 / 2,
+      x2 - nx * w2 / 2, y2 - ny * w2 / 2, x1 - nx * w1 / 2, y1 - ny * w1 / 2], fill);
+  }
+  function disc(x, y, r, fill) {
+    ctx.beginPath(); ctx.ellipse(x, y, r, r, 0, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill();
+  }
+  function horn(x0, y0, tx, ty, x1, y1) {
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.quadraticCurveTo((x0 + tx) / 2 + 4, (y0 + ty) / 2 - 4, tx, ty);
+    ctx.quadraticCurveTo((x1 + tx) / 2 + 2, (y1 + ty) / 2 + 2, x1, y1);
+    ctx.closePath();
+    ctx.fillStyle = IVORY;
+    ctx.fill();
+  }
+
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.scale(flip * sc, sc);
+
+  // ground shadow
+  ctx.beginPath();
+  ctx.ellipse(4, 3, 36, 7, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fill();
+
+  // ---- axe geometry per pose ----
+  const RAD = Math.PI / 180;
+  let bx, by, ang, nearT, farT, torchHand = null, twist = 0, lunge = 0;
+  if (pose === 'raise') {
+    bx = 2; by = -58; ang = -62; nearT = 0.55; farT = 0.22;
+    if (p.carryingTorch) torchHand = { x: -32, y: -118 };
+  } else if (pose === 'chop') {
+    bx = 0; by = -56; ang = -58 + 92 * swing; nearT = 0.5; farT = 0.22;
+    twist = 6 * swing; lunge = 10 * swing;
+  } else { // guard — low ready stance, axe head forward at waist height
+    bx = -8; by = -52; ang = 5; nearT = 0.45; farT = 0.2;
+    if (p.carryingTorch) torchHand = { x: -36, y: -72 };
+  }
+  const dirx = Math.cos(ang * RAD), diry = Math.sin(ang * RAD);
+  const hx = bx + 96 * dirx, hy = by + 96 * diry;
+  const handAt = (t) => ({ x: bx + t * 96 * dirx, y: by + t * 96 * diry });
+  const handN = handAt(nearT);
+  const handF = torchHand || handAt(farT);
+
+  // ---- back leg + fur boot ----
+  limb(-4, -58, -12, -30, 10, 8, SKIN_D);
+  limb(-12, -30, -17, -7, 8, 6.5, SKIN_D);
+  poly([-27, -14, -8, -14, -6, 0, -29, 0], FUR_D, 'rgba(0,0,0,0.3)');
+  poly([-27, -14, -23, -20, -19, -14, -15, -20, -11, -14, -8, -14], FUR_L);
+
+  // ---- fur cloak draped down the back ----
+  poly([-14, -102, -28, -98, -36, -72, -32, -44, -20, -40, -16, -66, -12, -88], CLOAK, 'rgba(0,0,0,0.3)');
+  poly([-34, -66, -28, -58, -32, -52], FUR_L);
+  poly([-31, -50, -25, -44, -29, -40], FUR_L);
+
+  // ---- torso: bare, faceted muscle ----
+  poly([-22, -96, 24, -96, 16, -62, -14, -62], SKIN, 'rgba(0,0,0,0.25)');
+  poly([-1, -96, 24, -96, 16, -62, 1, -62], SKIN_L);
+  poly([-22, -96, -1, -96, 1, -62, -14, -62], SKIN_D);
+  poly([2, -87, 16, -87, 16, -84, 2, -84], 'rgba(0,0,0,0.25)');
+  poly([1, -77, 13, -77, 13, -75, 1, -75], 'rgba(0,0,0,0.2)');
+  poly([1, -70, 13, -70, 13, -68, 1, -68], 'rgba(0,0,0,0.2)');
+
+  // ---- fur kilt + leather belt ----
+  const kiltCols = [FUR_D, FUR, FUR_D, FUR];
+  for (let i = 0; i < 4; i++) {
+    const x0 = -16 + i * 9;
+    poly([x0, -64, x0 + 8, -64, x0 + 7, -42, x0 + 1, -38], kiltCols[i], 'rgba(0,0,0,0.25)');
+  }
+  poly([-18, -66, 19, -66, 19, -57, -18, -57], LEATHER);
+  poly([2, -66, 11, -66, 11, -57, 2, -57], STEEL);
+  poly([4, -64, 9, -64, 9, -59, 4, -59], STEEL_D);
+
+  // ---- front leg + fur boot (lunges in a chop) ----
+  limb(6, -58, 12 + lunge * 0.5, -30, 10, 8, SKIN_L);
+  limb(12 + lunge * 0.5, -30, 15 + lunge, -7, 8, 6.5, SKIN_L);
+  poly([1, -48, 13, -46, 13, -42, 1, -44], 'rgba(0,0,0,0.3)');
+  poly([9, -22, 17, -21, 17, -17, 9, -18], 'rgba(0,0,0,0.3)');
+  poly([7 + lunge, -14, 24 + lunge, -14, 26 + lunge, 0, 5 + lunge, 0], FUR_D, 'rgba(0,0,0,0.3)');
+  poly([7 + lunge, -14, 11 + lunge, -20, 15 + lunge, -14, 19 + lunge, -20, 24 + lunge, -14], FUR_L);
+
+  // ---- shoulder fur tuft ----
+  poly([-16, -100, 4, -104, 10, -96, 0, -92, -12, -92], FUR, 'rgba(0,0,0,0.3)');
+  poly([-14, -101, -10, -107, -6, -101, -2, -107, 2, -102], FUR_L);
+
+  // ---- head: horned helm, beard, glare ----
+  poly([-2, -118, -8, -104, -4, -94, 2, -96, 2, -110], HAIR);
+  poly([2, -98, 13, -98, 13, -106, 2, -106], SKIN_D);
+  poly([1, -119, 19, -119, 21, -106, 17, -99, 7, -99, 1, -108], SKIN_L, 'rgba(0,0,0,0.25)');
+  poly([1, -119, 8, -119, 8, -99, 1, -108], SKIN_D);
+  poly([3, -108, 19, -108, 19, -99, 15, -95, 8, -95, 3, -100], BEARD);
+  poly([19, -110, 23, -106, 19, -105], SKIN);
+  disc(15, -111, 1.6, '#1a1210');
+  disc(8, -111, 1.4, '#1a1210');
+  poly([12, -115, 18, -115.5, 18, -113.5, 12, -113], HAIR);
+  poly([5, -114.5, 10, -114.5, 10, -112.5, 5, -112.5], HAIR);
+  // helm dome + band
+  ctx.beginPath();
+  ctx.moveTo(0, -118);
+  ctx.quadraticCurveTo(2, -129, 10, -129);
+  ctx.quadraticCurveTo(19, -129, 20, -118);
+  ctx.closePath();
+  ctx.fillStyle = STEEL_D;
+  ctx.fill();
+  poly([0, -120, 20, -120, 20, -113, 0, -113], STEEL);
+  poly([0, -120, 20, -120, 20, -117, 0, -117], STEEL_B);
+  horn(18, -117, 33, -140, 19, -124);
+  horn(2, -117, -11, -139, 1, -123);
+  disc(18, -117, 2.5, STEEL_D);
+  disc(2, -117, 2.5, STEEL_D);
+
+  // ---- far arm (torch or second hand on the haft) ----
+  const shF = { x: -12, y: -92 };
+  const elF = { x: (shF.x + handF.x) / 2 - 6, y: (shF.y + handF.y) / 2 - 2 };
+  limb(shF.x, shF.y, elF.x, elF.y, 11, 9, SKIN_D);
+  limb(elF.x, elF.y, handF.x, handF.y, 9, 7, SKIN_D);
+  if (torchHand) {
+    // burning torch gripped in the far hand
+    poly([handF.x - 2, handF.y + 4, handF.x + 2, handF.y + 4, handF.x + 1, handF.y - 12, handF.x - 1, handF.y - 12], HAFT);
+    ctx.beginPath();
+    ctx.ellipse(handF.x, handF.y - 18, 11, 11, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,150,40,0.15)';
+    ctx.fill();
+    poly([handF.x - 4.5, handF.y - 12, handF.x + 4.5, handF.y - 12, handF.x, handF.y - 29], '#ff9a2a');
+    poly([handF.x - 2, handF.y - 13, handF.x + 2, handF.y - 13, handF.x, handF.y - 22], '#ffd23a');
+  }
+
+  // ---- near arm: big bare arm reaching for the haft ----
+  const shN = { x: 20 + twist, y: -92 };
+  const elN = { x: (shN.x + handN.x) / 2 + 6, y: (shN.y + handN.y) / 2 - 4 };
+  limb(shN.x, shN.y, elN.x, elN.y, 12, 9.5, SKIN_L);
+  limb(elN.x, elN.y, handN.x, handN.y, 9.5, 7, SKIN_L);
+  limb(elN.x, elN.y, (elN.x + handN.x) / 2, (elN.y + handN.y) / 2, 9.5, 8, 'rgba(0,0,0,0.15)');
+  // fur bracer at the wrist
+  disc(handN.x, handN.y, 5.5, FUR_D);
+
+  // ---- the BIG double-headed axe ----
+  limb(bx, by, hx, hy, 7, 5, HAFT);
+  for (const t of [0.3, 0.55, 0.8]) {
+    const rp = handAt(t);
+    disc(rp.x, rp.y, 4, LEATHER);
+  }
+  // blades: two crescents either side of the haft head
+  const nx = -diry, ny = dirx;
+  function blade(sign) {
+    const P = (d, n) => [hx + d * dirx + n * sign * nx, hy + d * diry + n * sign * ny];
+    const a = P(6, 3), b = P(16, 26), c = P(2, 34), d2 = P(-14, 24), e = P(-8, 3);
+    poly([a[0], a[1], b[0], b[1], c[0], c[1], d2[0], d2[1], e[0], e[1]], STEEL, 'rgba(0,0,0,0.3)');
+    const a2 = P(4, 6), b2 = P(12, 20), c2 = P(2, 26), d3 = P(-10, 18), e2 = P(-6, 6);
+    poly([a2[0], a2[1], b2[0], b2[1], c2[0], c2[1], d3[0], d3[1], e2[0], e2[1]], STEEL_D);
+    ctx.beginPath();
+    ctx.moveTo(b[0], b[1]);
+    ctx.lineTo(c[0], c[1]);
+    ctx.lineTo(d2[0], d2[1]);
+    ctx.strokeStyle = STEEL_B;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  blade(1);
+  blade(-1);
+  disc(hx, hy, 5, LEATHER);
+
+  // ---- gripping hands over the haft ----
+  disc(handN.x, handN.y, 4.5, SKIN_L);
+  if (!torchHand) disc(handF.x, handF.y, 4, SKIN_D);
+
+  // ---- rim light: fire at night/dusk, cold sky by day ----
+  ctx.lineWidth = 2;
+  if (night) {
+    ctx.strokeStyle = 'rgba(255,150,50,0.9)';
+    ctx.beginPath(); ctx.moveTo(24, -96); ctx.lineTo(16, -62); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(elN.x + 4, elN.y + 2); ctx.lineTo(handN.x + 3, handN.y + 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(bx + 3, by); ctx.lineTo(hx + 3, hy); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(30, -132); ctx.lineTo(33, -140); ctx.stroke();
+  } else {
+    ctx.strokeStyle = 'rgba(220,235,255,0.55)';
+    ctx.beginPath(); ctx.moveTo(2, -129); ctx.lineTo(18, -129); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-14, -102); ctx.lineTo(6, -104); ctx.stroke();
+  }
+
   ctx.restore();
 }
-
 function drawTrader(ctx, s, pal) {
   const pos = s.traderPos || { x: 1060, y: 512 };
   const x = num(pos.x, 1060), y = num(pos.y, 512);
